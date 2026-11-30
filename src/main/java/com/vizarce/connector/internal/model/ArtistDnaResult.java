@@ -17,6 +17,42 @@ public class ArtistDnaResult {
   @JsonProperty("sound")
   private String sound;
 
+  /** Optional: absent in older backend responses (then 0). */
+  @JsonProperty("bpm")
+  private int bpm;
+
+  /** Optional: absent in older backend responses (then null). */
+  @JsonProperty("genre")
+  private String genre;
+
+  /** Optional: true when the backend served the DNA from its cache. */
+  @JsonProperty("cached")
+  private boolean cached;
+
+  public int getBpm() {
+    return bpm;
+  }
+
+  public void setBpm(int bpm) {
+    this.bpm = bpm;
+  }
+
+  public String getGenre() {
+    return genre;
+  }
+
+  public void setGenre(String genre) {
+    this.genre = genre;
+  }
+
+  public boolean isCached() {
+    return cached;
+  }
+
+  public void setCached(boolean cached) {
+    this.cached = cached;
+  }
+
   public String getVocal() {
     return vocal;
   }

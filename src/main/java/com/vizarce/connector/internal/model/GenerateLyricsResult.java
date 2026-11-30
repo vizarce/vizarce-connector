@@ -3,7 +3,7 @@ package com.vizarce.connector.internal.model;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-/** Mirrors the standalone /api/generate lyrics-generator response shape. */
+/** Mirrors the /api/text-tools {@code generate-lyrics} response shape. */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class GenerateLyricsResult {
 

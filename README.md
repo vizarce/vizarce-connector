@@ -6,7 +6,7 @@
 
 A custom Anypoint Connector, built with the **Mule SDK** (a real Java extension, not DataWeave/HTTP-connector composition), wrapping [VIZARCE](https://vizarce.com)'s production REST API as native Mule operations.
 
-VIZARCE is an AI prompt engineering studio for Suno and other AI music platforms. This connector exposes **eight** of its API operations so a Mule flow can drive AI music-prompt generation as one step of a larger enterprise orchestration.
+VIZARCE is an AI prompt engineering studio for Suno and other AI music platforms. This connector exposes **ten** of its API operations so a Mule flow can drive AI music-prompt generation as one step of a larger enterprise orchestration.
 
 Exchange listing content: [`exchange-docs/home.md`](exchange-docs/home.md). Reference application: [vizarce-orchestration-flow](https://github.com/vizarce/vizarce-orchestration-flow).
 
@@ -15,13 +15,25 @@ Exchange listing content: [`exchange-docs/home.md`](exchange-docs/home.md). Refe
 | Operation           | VIZARCE endpoint                         | Purpose                                                      |
 | ------------------- | ---------------------------------------- | ------------------------------------------------------------ |
 | `composeSong`       | `POST /compose`                          | Full Master Prompt compose (lyrics + style prompt)           |
-| `generateLyrics`    | `POST /generate`                         | Standalone lyrics generation                                 |
+| `generateLyrics`    | `POST /text-tools` (`generate-lyrics`)   | Standalone lyrics generation                                 |
 | `buildArtistDNA`    | `POST /artist-dna`                       | Descriptive (name-free) Vocal/Sound DNA for a custom artist  |
 | `regenerateSection` | `POST /structure` (`regenerate-section`) | Regenerate one section of an existing lyrics prompt          |
 | `generateStructure` | `POST /structure` (`from-concept`)       | AI-generated section sequence from a free-text description   |
 | `fillStructureTags` | `POST /structure` (`generate-tags`)      | One tag prompt per section of a fixed section list           |
 | `refineText`        | `POST /text-tools` (`refine`)            | Revise a lyrics or style prompt with a free-text instruction |
 | `annotateStress`    | `POST /text-tools` (`annotate-stress`)   | Insert Ukrainian stress-accent marks into a lyrics prompt    |
+| `quickGenerate`     | `POST /interpret-quick-concept`          | Quick Generate (stage 1): free-text description to generation parameters |
+| `generateCongratulationSong` | `POST /interpret-quick-concept` (`isGreetingSong`) | Generate Congratulation Song (stage 1): greeting brief to generation parameters |
+
+## Quick Generate flow (stage 1, then Compose Song)
+
+`quickGenerate` and `generateCongratulationSong` are **stage 1**. They return generation parameters, not a finished song: `concept`, `genreTag`, `bpm`, `musicalKey`, `vocalPresetId`, `bassPresetId`, plus optional `title` and `language`. `vocalPresetId` and `bassPresetId` are preset IDs, not tag text. Pass the result on to **Compose Song** (`composeSong`) to produce the lyrics prompt and style prompt.
+
+`generateCongratulationSong` takes `name` and `occasion` (required) and `relationship`, `traits`, `people`, `memories`, `wishes` (optional). The connector builds the brief as `Label: value` lines (empty fields skipped) and sends it with `isGreetingSong: true`.
+
+## Style mode
+
+`composeSong` accepts an optional `styleMode`: `technical`, `hybrid` or `narrative`. Any other value fails validation before a request is sent. `technical` does not call the model for the Style prompt, so it is cheaper. `ComposeSongResult` also exposes the optional `lyricsWarnings` and `stylePromptVariants` lists, and `ArtistDnaResult` the optional `bpm`, `genre` and `cached`.
 
 ## Architecture notes
 
@@ -47,7 +59,7 @@ Dependency for a consuming Mule application:
 <dependency>
     <groupId>43c5563d-f5fb-4a13-93dc-c496b9324c8a</groupId>
     <artifactId>vizarce-connector</artifactId>
-    <version>1.1.2</version>
+    <version>1.2.0</version>
     <classifier>mule-plugin</classifier>
 </dependency>
 ```
@@ -58,7 +70,7 @@ Dependency for a consuming Mule application:
 mvn test
 ```
 
-Runs the JUnit suite for `VizarceConnection` (base-URL normalization, exception field mapping). `connectingToAnUnreachableHostFailsFast` makes a real outbound attempt to a non-routable address (RFC 5737), so skip it in network-isolated CI.
+Runs the JUnit suite: `VizarceConnection` unit tests plus contract tests that run all 10 operations against a local stub HTTP server (exact path, exact request body, response parsing; no live calls to vizarce.com). `connectingToAnUnreachableHostFailsFast` makes a real outbound attempt to a non-routable address (RFC 5737), so skip it in network-isolated CI.
 
 Flow-level tests with MUnit live in the reference application, [vizarce-orchestration-flow](https://github.com/vizarce/vizarce-orchestration-flow).
 
