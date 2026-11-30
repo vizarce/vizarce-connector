@@ -30,6 +30,30 @@ public class ComposeSongResult {
   @JsonProperty("styleOverLimit")
   private boolean styleOverLimit;
 
+  /** Optional: present only when the backend reports lyrics warnings. */
+  @JsonProperty("lyricsWarnings")
+  private java.util.List<String> lyricsWarnings;
+
+  /** Optional: alternative style prompts, when the backend returns them. */
+  @JsonProperty("stylePromptVariants")
+  private java.util.List<String> stylePromptVariants;
+
+  public java.util.List<String> getLyricsWarnings() {
+    return lyricsWarnings;
+  }
+
+  public void setLyricsWarnings(java.util.List<String> lyricsWarnings) {
+    this.lyricsWarnings = lyricsWarnings;
+  }
+
+  public java.util.List<String> getStylePromptVariants() {
+    return stylePromptVariants;
+  }
+
+  public void setStylePromptVariants(java.util.List<String> stylePromptVariants) {
+    this.stylePromptVariants = stylePromptVariants;
+  }
+
   public String getLyricsPrompt() {
     return lyricsPrompt;
   }

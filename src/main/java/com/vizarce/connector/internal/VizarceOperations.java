@@ -9,12 +9,14 @@ import com.vizarce.connector.internal.model.ComposeSongResult;
 import com.vizarce.connector.internal.model.FillStructureTagsResult;
 import com.vizarce.connector.internal.model.GenerateLyricsResult;
 import com.vizarce.connector.internal.model.GenerateStructureResult;
+import com.vizarce.connector.internal.model.InterpretedConceptResult;
 import com.vizarce.connector.internal.model.RefineResult;
 import com.vizarce.connector.internal.model.RegenerateSectionResult;
 
 import org.mule.runtime.extension.api.annotation.error.Throws;
 import org.mule.runtime.extension.api.annotation.param.Connection;
 import org.mule.runtime.extension.api.annotation.param.Optional;
+import org.mule.runtime.extension.api.annotation.param.display.DisplayName;
 import org.mule.runtime.extension.api.annotation.param.display.Summary;
 
 import java.net.http.HttpTimeoutException;
@@ -22,12 +24,15 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The eight operations this connector exposes. Each is a thin wrapper: build the JSON
+ * The ten operations this connector exposes. Each is a thin wrapper: build the JSON
  * request body, POST it via the shared {@link VizarceConnection}, and deserialize the
  * typed result — the actual AI generation logic lives entirely in VIZARCE's backend,
  * this connector's job is purely transport + typed mapping + error translation.
  */
 public class VizarceOperations {
+
+  private static final java.util.Set<String> VALID_STYLE_MODES =
+      java.util.Set.of("technical", "hybrid", "narrative");
 
   private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -39,7 +44,8 @@ public class VizarceOperations {
    * VIZARCE's own serverless function's configured maxDuration.
    */
   @Throws(VizarceErrorTypeProvider.class)
-  @Summary("Compose a full song prompt (lyrics + style) from a concept, genre, BPM, and optional structure/vocal/bass context.")
+  @Summary("Compose a full song prompt (lyrics + style) from a concept, genre, BPM, and optional structure/vocal/bass context. "
+      + "Optional styleMode: technical, hybrid or narrative; technical does not call the model for Style (cheaper).")
   public ComposeSongResult composeSong(@Connection VizarceConnection connection,
                                         String concept,
                                         String genreTag,
@@ -48,7 +54,13 @@ public class VizarceOperations {
                                         @Optional String vocalTag,
                                         @Optional String bassTag,
                                         @Optional String language,
+                                        @Optional String styleMode,
                                         @Optional(defaultValue = "300") int timeoutSeconds) {
+    if (styleMode != null && !VALID_STYLE_MODES.contains(styleMode)) {
+      throw VizarceErrors.apiError("Invalid styleMode '" + styleMode
+          + "': must be one of technical, hybrid, narrative.",
+          new IllegalArgumentException("styleMode=" + styleMode));
+    }
     Map<String, Object> body = new java.util.HashMap<>();
     body.put("concept", concept);
     body.put("genreTag", genreTag);
@@ -57,13 +69,16 @@ public class VizarceOperations {
     if (vocalTag != null) body.put("vocalTag", vocalTag);
     if (bassTag != null) body.put("bassTag", bassTag);
     if (language != null) body.put("language", language);
+    if (styleMode != null) body.put("styleMode", styleMode);
 
     return execute(connection, "/compose", body, timeoutSeconds, ComposeSongResult.class);
   }
 
   /**
    * Runs VIZARCE's standalone Lyrics Generator — a lighter-weight call than
-   * {@link #composeSong} for when only lyrics (no style-prompt) are needed.
+   * {@link #composeSong} for when only lyrics (no style-prompt) are needed. Calls
+   * VIZARCE's consolidated {@code /text-tools} endpoint with
+   * {@code action: "generate-lyrics"}.
    */
   @Throws(VizarceErrorTypeProvider.class)
   @Summary("Generate standalone lyrics from a concept and genre, without a full style-prompt compose.")
@@ -73,11 +88,12 @@ public class VizarceOperations {
                                               @Optional String language,
                                               @Optional(defaultValue = "60") int timeoutSeconds) {
     Map<String, Object> body = new java.util.HashMap<>();
+    body.put("action", "generate-lyrics");
     body.put("concept", concept);
     body.put("genreTag", genreTag);
     if (language != null) body.put("language", language);
 
-    return execute(connection, "/generate", body, timeoutSeconds, GenerateLyricsResult.class);
+    return execute(connection, "/text-tools", body, timeoutSeconds, GenerateLyricsResult.class);
   }
 
   /**
@@ -210,8 +226,61 @@ public class VizarceOperations {
     return execute(connection, "/text-tools", body, timeoutSeconds, AnnotateStressResult.class);
   }
 
+  /**
+   * Stage 1 of the quick flow: turns a free-text description into generation parameters.
+   * Calls {@code POST /interpret-quick-concept}.
+   */
+  @Throws(VizarceErrorTypeProvider.class)
+  @DisplayName("Quick Generate")
+  @Summary("Interpret a free-text description into generation parameters (concept, genre, BPM, key, vocal/bass preset IDs, title, language). "
+      + "Returns preset IDs, not tag text, and is stage 1: pass the result on to Compose Song.")
+  public InterpretedConceptResult quickGenerate(@Connection VizarceConnection connection,
+                                                 String description,
+                                                 @Optional(defaultValue = "40") int timeoutSeconds) {
+    Map<String, Object> body = Map.of("description", description);
+    return execute(connection, "/interpret-quick-concept", body, timeoutSeconds, InterpretedConceptResult.class);
+  }
+
+  /**
+   * Builds a greeting brief from the given fields (same format as the frontend's
+   * buildGreetingConcept) and interprets it like {@link #quickGenerate}, flagged as a
+   * greeting song. Calls {@code POST /interpret-quick-concept}.
+   */
+  @Throws(VizarceErrorTypeProvider.class)
+  @DisplayName("Generate Congratulation Song")
+  @Summary("Build a congratulation brief from name, occasion and optional details, and interpret it into generation parameters (preset IDs, not tag text). "
+      + "Stage 1: pass the result on to Compose Song.")
+  public InterpretedConceptResult generateCongratulationSong(@Connection VizarceConnection connection,
+                                                              String name,
+                                                              String occasion,
+                                                              @Optional String relationship,
+                                                              @Optional String traits,
+                                                              @Optional String people,
+                                                              @Optional String memories,
+                                                              @Optional String wishes,
+                                                              @Optional(defaultValue = "40") int timeoutSeconds) {
+    Map<String, Object> body = new java.util.HashMap<>();
+    body.put("description", buildGreetingBrief(name, occasion, relationship, traits, people, memories, wishes));
+    body.put("isGreetingSong", true);
+    return execute(connection, "/interpret-quick-concept", body, timeoutSeconds, InterpretedConceptResult.class);
+  }
+
+  /** "Label: value" lines joined by newline; null/blank fields are skipped. */
+  static String buildGreetingBrief(String name, String occasion, String relationship,
+                                   String traits, String people, String memories, String wishes) {
+    String[][] fields = {
+        {"Ім'я", name}, {"Привід", occasion}, {"Стосунок автора", relationship},
+        {"Риси характеру", traits}, {"Близькі люди", people},
+        {"Спогади/події", memories}, {"Побажання", wishes}};
+    List<String> lines = new java.util.ArrayList<>();
+    for (String[] f : fields) {
+      if (f[1] != null && !f[1].trim().isEmpty()) lines.add(f[0] + ": " + f[1].trim());
+    }
+    return String.join("\n", lines);
+  }
+
   // ---------------------------------------------------------------------------------
-  // Shared execute + error-translation logic — kept in one place so all eight
+  // Shared execute + error-translation logic — kept in one place so all ten
   // operations handle connectivity/rate-limiting/API/parse errors identically.
   // ---------------------------------------------------------------------------------
 
